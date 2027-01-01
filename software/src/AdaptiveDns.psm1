@@ -353,7 +353,7 @@ function Invoke-Pass {
     if ($target.Count) { 'Adapted' } else { 'SystemDefault' }
 }
 
-function Invoke-AdaptiveDns {
+function Invoke-DnsAdaptation {
     param([Parameter(Mandatory)]$Io)
     $failure = $null
     $result = 'Retry'

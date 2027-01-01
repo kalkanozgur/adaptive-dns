@@ -64,7 +64,7 @@ switch ($Action) {
     'task' {
         # Entry point of the scheduled task, the only writer of the DNS rule.
         Assert-Admin
-        $result = Invoke-AdaptiveDns -Io $io
+        $result = Invoke-DnsAdaptation -Io $io
         $last = Join-Path $PSScriptRoot 'last-result.txt'
         $previous = if (Test-Path -LiteralPath $last) { [IO.File]::ReadAllText($last) } else { '' }
         if ($previous -ne $result) {
