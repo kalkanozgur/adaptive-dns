@@ -7,8 +7,10 @@ Format: Keep a Changelog. Sürümleme: SemVer.
 - Ağ sabitleme (pin), durum ve ölçüm komutları
 - Kurulum ve kaldırma betikleri, CI
 - `check` çıktısında `UsableInRule` sütunu
+- En çok sekiz DNS sunucusu ölçülür
 
 ### Düzeltildi
+- Standart dışı yazılmış IPv6 sabitlemesi (`2001:db8:0:0::1`) kuralı her çalışmada yeniden yazdırıyordu
 - VPN aynı alt ağı yönlendirdiğinde kural sorguları ölçülenden başka bir cihaza gidiyordu; böyle sunucular artık kurala girmiyor
 - Sabitlenmiş sunucu denetim sırasında yeniden susarsa kuralı kalıcı olarak yerinde kalıyordu
 - Yazılamayan günlük dosyası bozuk kuralın kaldırılmasını engelliyordu
