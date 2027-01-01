@@ -192,6 +192,15 @@ function Get-NetworkContext {
     New-Context $status -Id $id -DnsServers $dns -LocalAddress $address.IPAddress
 }
 
+function Test-ServerRoute {
+    # Rule queries follow the routing table, but measurements are bound to this network's adapter. A VPN route
+    # to the same subnet sends them to another device. Without any route nothing is diverted.
+    param([string]$Server, [string]$LocalAddress)
+    $index = (Get-NetIPAddress -IPAddress $LocalAddress -ErrorAction Stop | Select-Object -First 1).InterfaceIndex
+    $route = @(Find-NetRoute -RemoteIPAddress $Server -ErrorAction Ignore)
+    -not $route.Count -or $route[0].InterfaceIndex -eq $index
+}
+
 function Get-OwnRule {
     @(Get-DnsClientNrptRule -ErrorAction Stop | Where-Object { $_.Comment -eq $script:RuleComment })
 }
@@ -255,6 +264,7 @@ function New-WindowsIo {
         SetRule    = { param($servers) Set-OwnRule -Servers $servers }
         RemoveRule = { Remove-OwnRule }
         Measure    = { param($server, $local) Measure-DnsServer -Server $server -LocalAddress $local }
+        TestRoute  = { param($server, $local) Test-ServerRoute -Server $server -LocalAddress $local }
         GetPins    = { Get-Pin $script:ConfigPath }
         GetState   = { Read-JsonFile $script:StatePath $null }
         SetState   = { param($state) Write-JsonFile $script:StatePath $state }
@@ -326,7 +336,11 @@ function Invoke-Pass {
 
     $pin = @(& $Io.GetPins | Where-Object { $_.id -eq $context.Id })
     if ($pin.Count) {
-        $target = @($pin[0].servers)
+        $target = @($pin[0].servers | Where-Object { & $Io.TestRoute $_ $context.LocalAddress })
+        if (-not $target.Count) {
+            if ($rule.Count) { & $Io.RemoveRule }
+            return 'Vpn'
+        }
         if ($wasDown -and $lastId -eq $context.Id -and -not (Test-AnyAnswer $Io $context $target 1)) { return 'PinnedDown' }
         if (-not (Test-SameServer $rule $target)) { & $Io.SetRule $target }
         $alive = Test-AnyAnswer $Io $context $target 3
@@ -342,7 +356,7 @@ function Invoke-Pass {
         & $Io.SetState ([pscustomobject]@{ networkId = $context.Id; pinnedDown = $false })
     }
     $measured = @(Measure-Network $Io $context)
-    $target = @(Select-RuleServer -Measurements $measured -CurrentServers $rule)
+    $target = @(Select-RuleServer -Measurements $measured -CurrentServers $rule | Where-Object { & $Io.TestRoute $_ $context.LocalAddress })
     if (-not (Test-SameNetwork $Io $context)) { return 'Retry' }
     if (-not (Test-SameServer $rule $target)) {
         & $Io.Log ('measured: ' + (@($measured | ForEach-Object { "$($_.Server) $($_.Answered)/$($_.Sent) $($_.MedianMs)ms" }) -join '; '))

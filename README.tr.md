@@ -23,7 +23,7 @@ Kurulum yapmadan ve ayar değiştirmeden ölç:
 powershell -ExecutionPolicy Bypass -File software\src\adaptive-dns.ps1 check
 ```
 
-Bir sunucu `Bad`, diğeri `Good` çıkıyorsa araç tam bu durum için. Hepsi `Good` ise araca ihtiyacın yok.
+Bir sunucu `Bad`, diğeri `Good` çıkıyorsa araç tam bu durum için. Hepsi `Good` ise araca ihtiyacın yok. `UsableInRule: False`, sunucunun kurala giremeyeceğini gösterir: adresi bağlantı-yereldir ya da bir VPN rotası o adresi başka cihaza götürüyordur.
 
 ## Kurulum
 
@@ -51,6 +51,7 @@ powershell -ExecutionPolicy Bypass -File software\scripts\install.ps1 -PinDnsSer
 | Bağlantı kopuk | Kural kalır; aynı ağa dönünce değişiklik gerekmez |
 | Başka ağ | Önce eski kural kaldırılır, sonra ölçülür |
 | Varsayılan rota VPN'de veya `.` kuralı başka programın | Kural kaldırılır, araç karışmaz |
+| DNS sunucusunun rotası başka bağdaştırıcıda (VPN) | Sabitlenmiş olsa da o sunucu kurala girmez |
 | DNS kuralları Grup İlkesi ile yönetiliyor | Kendi kuralımız kaldırılır, kararı ilke verir |
 
 - Yalnız ağının verdiği veya senin sabitlediğin DNS sunucularını kullanır. Seni hiçbir zaman herkese açık bir DNS hizmetine geçirmez.
@@ -80,6 +81,7 @@ Değişiklikler aynı klasördeki `adaptive-dns.log` dosyasına yazılır.
 
 - Başka ağa geçince eski kural, görev çalışana kadar birkaç saniye etkin kalabilir.
 - Kurala bağlantı-yerel (`fe80::`) sunucu yazılamaz. Yalnız böyle bir sunucu sağlamsa kural konmaz.
+- Tailscale gibi bir VPN ağınla aynı alt ağı (çoğu zaman `192.168.1.0/24`) yönlendiriyorsa modemin kurala giremez. İki alt ağdan birini değiştir.
 - Yeni modem yeni ağ demektir: yeniden sabitle.
 - Harici Hyper-V anahtarında varsayılan rota sanal bağdaştırıcıdadır ve VPN gibi değerlendirilir.
 

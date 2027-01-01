@@ -30,9 +30,11 @@ if ($AdoptRuleComment) {
 }
 if ($PinDnsServer.Count) {
     $context = Get-NetworkContext
-    if ($context.Status -ne 'Ready') {
+    $problem = if ($context.Status -ne 'Ready') { "network status is $($context.Status)" }
+    elseif (@($PinDnsServer | Where-Object { -not (Test-ServerRoute $_ $context.LocalAddress) }).Count) { 'another adapter (VPN) carries the route to a pinned server' }
+    if ($problem) {
         $adopted | ForEach-Object { Set-DnsClientNrptRule -Name $_.Name -Comment $AdoptRuleComment }
-        throw "Cannot pin: network status is $($context.Status)."
+        throw "Cannot pin: $problem."
     }
     Set-Pin -Path (Join-Path $target 'config.json') -Id $context.Id -Servers $PinDnsServer
 }

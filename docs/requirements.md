@@ -13,6 +13,7 @@ Bozuk bir DNS sunucusu yüzünden Windows'un sorgularda takılmasını her ağda
 | F5 | Ölçüm sırasında ağ değişirse sonuç uygulanmaz |
 | F6 | Yabancı NRPT kuralları değişmez; VPN veya yabancı `.` kuralı varsa araç çekilir |
 | F7 | Kaldırma görev, kural ve dosya bırakmaz |
+| F8 | Rotası başka bağdaştırıcıdan (VPN) geçen sunucu, sabitlenmiş olsa da kurala girmez; rota düzelince kural geri gelir |
 
 ## Ölçüm eşikleri
 Sunucu başına 2 × 12 UDP sorgusu, 100 ms aralık, 1 s zaman aşımı.
