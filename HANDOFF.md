@@ -2,7 +2,7 @@
 **Güncelleme:** 2027-01-01 · **Güncelleyen:** Claude Code
 
 ## Durum
-İlk sürüm yazıldı; birim ve soket testleri PowerShell 5.1 ve 7'de geçiyor.
+İlk sürüm yazıldı, testler geçiyor ve araç gerçek bir bilgisayarda sabitlenmiş ağla çalışıyor. Ağ değişimi henüz denenmedi.
 
 ## Açık sorun / blokaj
 - Yok
