@@ -83,6 +83,11 @@ Test 'a pinned server that dies again during the check does not keep its rule' {
     }
     Equal 'PinnedDown' (Invoke-DnsAdaptation $io); Equal @("set:$home4", 'remove') $w.Calls
 }
+Test 'a pinned server gets three rounds to answer' {
+    $io = Get-Fake -Rule $home4 -Pins $pin -State $atHome -Loss @{ $home4 = 12 }
+    $w.Measured = 0; $w.OnMeasure = { if (++$script:w.Measured -eq 3) { $script:w.Loss = @{} } }
+    Equal 'Pinned' (Invoke-DnsAdaptation $io); Equal '' $w.Calls
+}
 Test 'internet outage with a live router keeps the rule' {
     $io = Get-Fake -Rule $home4 -Pins $pin -State $atHome; $w.Servfail = $true
     Equal 'Pinned' (Invoke-DnsAdaptation $io); Equal '' $w.Calls
@@ -173,6 +178,16 @@ Test 'error on an unknown network removes the rule' {
 }
 
 # Helpers
+Test 'health limits' {
+    $health = foreach ($case in @(91, 20), @(90, 20), @(86, 20), @(85, 20), @(100, 500), @(100, 501)) {
+        Get-ServerHealth ([pscustomobject]@{ Sent = 100; Answered = $case[0]; MedianMs = $case[1] })
+    }
+    Equal @('Good', 'Unsure', 'Unsure', 'Bad', 'Good', 'Bad') $health
+}
+Test 'every server gets 24 queries' {
+    $io = Get-Fake
+    Equal @(24, 24) @(Measure-Network $io (& $io.GetContext) | ForEach-Object { $_.Sent })
+}
 Test 'rule addresses' {
     $seen = '192.168.1.1', '2001:db8::1', 'fe80::1%3', 'fec0::1', '127.0.0.1', '0.0.0.0', 'x;y' | ForEach-Object { Test-RuleAddress $_ }
     Equal @($true, $true, $false, $false, $false, $false, $false) $seen
@@ -250,6 +265,34 @@ Test 'socket: one in three lost is Bad' {
     }
 }
 Test 'socket: closed port' { Equal 0 (Measure-DnsServer '127.0.0.1' -Port 9 -IntervalMs 10 -TimeoutMs 300).Answered }
+
+# Windows access, with the Windows cmdlets replaced inside the module. Keep these last.
+$module = Get-Module AdaptiveDns
+Test 'a server behind another adapter is diverted' {
+    & $module {
+        function script:Get-NetIPAddress { [pscustomobject]@{ InterfaceIndex = 3 } }
+        function script:Find-NetRoute { [pscustomobject]@{ InterfaceIndex = 9 } }
+    }
+    Equal $false (Test-ServerRoute '192.168.1.1' '192.168.1.5')
+}
+Test 'rules of other programs are not ours' {
+    & $module {
+        function script:Get-DnsClientNrptRule {
+            [pscustomobject]@{ Name = 'own'; Comment = 'adaptive-dns'; Namespace = '.' }
+            [pscustomobject]@{ Name = 'foreign'; Comment = 'other'; Namespace = '.example.test' }
+        }
+    }
+    Equal 'own' (Get-OwnRule | ForEach-Object { $_.Name })
+}
+Test 'two /1 routes are a VPN' {
+    & $module {
+        function script:Get-DnsClientNrptRule { }
+        function script:Get-NetAdapter { [pscustomobject]@{ Status = 'Up'; ifIndex = 3; HardwareInterface = $true } }
+        function script:Get-NetIPInterface { [pscustomobject]@{ ifIndex = 3; InterfaceMetric = 1 } }
+        function script:Get-NetRoute { '0.0.0.0/1', '128.0.0.0/1' | ForEach-Object { [pscustomobject]@{ ifIndex = 3; DestinationPrefix = $_; RouteMetric = 0; NextHop = '0.0.0.0' } } }
+    }
+    Equal 'Vpn' (Get-NetworkContext).Status
+}
 
 "`n$script:passed passed, $script:failed failed (PowerShell $($PSVersionTable.PSVersion))"
 if ($script:failed) { exit 1 }
