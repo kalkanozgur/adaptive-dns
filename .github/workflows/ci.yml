@@ -1,0 +1,52 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: File format (UTF-8 BOM, CRLF)
+        shell: pwsh
+        run: |
+          $bad = foreach ($f in Get-ChildItem software -Recurse -Include *.ps1, *.psm1) {
+            $b = [IO.File]::ReadAllBytes($f)
+            $t = [Text.Encoding]::UTF8.GetString($b)
+            if ($b[0] -ne 0xEF -or $t -match '(?<!\r)\n') { $f.FullName }
+          }
+          if ($bad) { throw "Wrong format: $bad" }
+      - name: Lint
+        shell: pwsh
+        run: |
+          $r = Invoke-ScriptAnalyzer -Path software -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+          $r | Format-Table -AutoSize
+          if ($r) { exit 1 }
+      - name: Tests (Windows PowerShell 5.1)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File software/tests/run-tests.ps1
+      - name: Tests (PowerShell 7)
+        shell: pwsh
+        run: pwsh -NoProfile -File software/tests/run-tests.ps1
+      - name: Install, run and uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./software/scripts/install.ps1
+          $target = "$env:ProgramFiles\AdaptiveDns"
+          $last = "$target\last-result.txt"
+          $deadline = (Get-Date).AddSeconds(90)
+          while (-not (Test-Path $last) -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
+          Get-Content "$target\adaptive-dns.log" -ErrorAction Ignore
+          if (-not (Test-Path $last)) { throw 'The task did not finish' }
+          if ((Get-Content $last) -eq 'Error') { throw 'The task failed' }
+          if (@((Get-ScheduledTask AdaptiveDns).Triggers).Count -ne 4) { throw 'Triggers missing' }
+          & "$target\adaptive-dns.ps1" status
+          ./software/scripts/uninstall.ps1
+          if (Get-ScheduledTask AdaptiveDns -ErrorAction Ignore) { throw 'Task left behind' }
+          if (Test-Path $target) { throw 'Files left behind' }
+          if (Get-DnsClientNrptRule | Where-Object Comment -eq 'adaptive-dns') { throw 'Rule left behind' }
