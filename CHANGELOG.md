@@ -15,3 +15,4 @@ Format: Keep a Changelog. Sürümleme: SemVer.
 - Bir ölçüm turunun bütün sorguları aynı kaynak porttan çıkıyor, porta bağlı kayıpta sonuç tura göre değişiyordu
 - Okunamayan `config.json` "sabitleme yok" sayılıyordu; artık kural olduğu gibi kalıyor
 - `uninstall.ps1` kurulum klasöründen çalıştırılınca dosyaları silemiyordu
+- Yarıda kalan kurulum devralınan kuralı sahipsiz bırakabiliyordu; artık kural geri verilir, görev yeniden açılır ve geçersiz sabitleme dosyalara dokunmadan reddedilir

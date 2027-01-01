@@ -11,8 +11,6 @@
 - (yok)
 
 ## Yapılacaklar
-- Testsiz kalanlar: ölçüm eşikleri, `/1` VPN rotası, `Test-ServerRoute`'un "başka bağdaştırıcı" yanıtı, `Get-OwnRule`'un yabancı kuralı elemesi; CI'da gerçek kural yazıp silme
-- `install.ps1`: dosya kopyalamadan önce doğrula, görevi önce devre dışı bırak, devralmayı her hatada geri al
 - Ölçülen DNS sunucusu sayısını sınırla; IPv6 sabitlemesini standart biçimde sakla (`2001:db8:0:0::1` her çalışmada yeniden yazılıyor)
 - README: `Unsure` sonucu, `-AdoptRuleComment`, komutlarda `-ExecutionPolicy Bypass`
 

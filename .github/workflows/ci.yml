@@ -36,18 +36,54 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          ./software/scripts/install.ps1
           $target = "$env:ProgramFiles\AdaptiveDns"
           $last = "$target\last-result.txt"
-          $deadline = (Get-Date).AddSeconds(90)
-          while (-not (Test-Path $last) -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
-          Get-Content "$target\adaptive-dns.log" -ErrorAction Ignore
-          if (-not (Test-Path $last)) { throw 'The task did not finish' }
-          if ((Get-Content $last) -eq 'Error') { throw 'The task failed' }
+          $dns = @(Get-DnsClientServerAddress -AddressFamily IPv4 | ForEach-Object { $_.ServerAddresses })[0]
+          function Get-Rule([string]$Comment) { Get-DnsClientNrptRule | Where-Object Comment -eq $Comment }
+          function Test-Throws([scriptblock]$Body) { try { & $Body | Out-Null; $false } catch { Write-Host "expected: $_"; $true } }
+          function Wait-Result {
+            $deadline = (Get-Date).AddSeconds(90)
+            while (-not (Test-Path $last) -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
+            if (-not (Test-Path $last)) { throw 'The task did not finish' }
+            Get-Content $last
+          }
+
+          # Refused or failed installs change nothing
+          if (-not (Test-Throws { ./software/scripts/install.ps1 -PinDnsServer 127.0.0.1 })) { throw 'Bad pin accepted' }
+          if (Test-Path $target) { throw 'A refused install left files' }
+          Add-DnsClientNrptRule -Namespace '.' -NameServers $dns -Comment 'other'
+          New-Item -ItemType Directory $target | Out-Null
+          $lock = [IO.File]::Open("$target\AdaptiveDns.psm1", 'Create', 'Write', 'None') # makes the file copy fail
+          try { if (-not (Test-Throws { ./software/scripts/install.ps1 -AdoptRuleComment other })) { throw 'Failed install not reported' } } finally { $lock.Close() }
+          if (@(Get-Rule 'other').Count -ne 1 -or (Get-Rule 'adaptive-dns')) { throw 'Adopted rule not handed back' }
+          Remove-Item $target -Recurse
+          Get-Rule 'other' | ForEach-Object { Remove-DnsClientNrptRule -Name $_.Name -Force }
+
+          # First install: one healthy server, so no rule
+          Add-DnsClientNrptRule -Namespace '.example.test' -NameServers $dns -Comment 'foreign'
+          ./software/scripts/install.ps1
+          if ((Wait-Result) -eq 'Error') { throw 'The task failed' }
           if (@((Get-ScheduledTask AdaptiveDns).Triggers).Count -ne 4) { throw 'Triggers missing' }
+
+          # Update that fails while copying: the task is enabled again
+          while ((Get-ScheduledTask AdaptiveDns).State -eq 'Running') { Start-Sleep 1 }
+          $lock = [IO.File]::Open("$target\AdaptiveDns.psm1", 'Open', 'Read', 'None')
+          try { if (-not (Test-Throws { ./software/scripts/install.ps1 })) { throw 'Failed update not reported' } } finally { $lock.Close() }
+          if ((Get-ScheduledTask AdaptiveDns).State -eq 'Disabled') { throw 'A failed update left the task disabled' }
+
+          # Update with a pin: a real rule
+          Remove-Item $last
+          ./software/scripts/install.ps1 -PinDnsServer $dns
+          $result = Wait-Result
+          Get-Content "$target\adaptive-dns.log"
           & "$target\adaptive-dns.ps1" status
+          if ($result -ne 'Pinned') { throw "Expected Pinned, got $result" }
+          if ("$((Get-Rule 'adaptive-dns').NameServers)" -ne $dns) { throw 'Rule missing or wrong' }
+          Resolve-DnsName github.com -Type A -DnsOnly | Out-Null
+
           Set-Location $target # as a user would, from the installed folder
           ./uninstall.ps1
           if (Get-ScheduledTask AdaptiveDns -ErrorAction Ignore) { throw 'Task left behind' }
           if (Test-Path $target) { throw 'Files left behind' }
-          if (Get-DnsClientNrptRule | Where-Object Comment -eq 'adaptive-dns') { throw 'Rule left behind' }
+          if (Get-Rule 'adaptive-dns') { throw 'Rule left behind' }
+          if (@(Get-Rule 'foreign').Count -ne 1) { throw 'Foreign rule touched' }
