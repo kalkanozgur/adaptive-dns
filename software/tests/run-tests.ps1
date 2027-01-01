@@ -15,7 +15,7 @@ $home4 = '192.168.1.1'; $home6 = 'fe80::1%3'
 function Get-Fake {
     # In-memory network and rule store; Calls records every write.
     param($Status = 'Ready', $Id = 'home', $Dns = @($home4, $home6), $Rule = @(), $Pins = @(), $Loss = @{}, $State = $null)
-    $script:w = @{ Status = $Status; Id = $Id; Dns = $Dns; Rule = @($Rule); Pins = @($Pins); Loss = $Loss; State = $State; Calls = @(); OnMeasure = $null; Throw = 0; Servfail = $false; Local = '10.0.0.2' }
+    $script:w = @{ Status = $Status; Id = $Id; Dns = $Dns; Rule = @($Rule); Pins = @($Pins); Loss = $Loss; State = $State; Calls = @(); OnMeasure = $null; Throw = 0; Servfail = $false; Local = '10.0.0.2'; Diverted = @() }
     @{
         GetContext = {
             if ($script:w.Throw -gt 0) { $script:w.Throw--; throw 'boom' }
@@ -32,6 +32,7 @@ function Get-Fake {
             $replied = if ($script:w.Servfail) { 12 } else { 12 - $lost }
             [pscustomobject]@{ Server = $s; Sent = 12; Replied = $replied; Answered = 12 - $lost; MedianMs = if ($lost -lt 12) { 150 } else { $null } }
         }
+        TestRoute  = { param($s, $l) $null = $l; $script:w.Diverted -notcontains $s }
         GetPins    = { $script:w.Pins }
         GetState   = { $script:w.State }
         SetState   = { param($s) $script:w.State = $s }
@@ -120,6 +121,16 @@ Test 'partly broken DNS: only healthy servers are used' {
     Equal 'Adapted' (Invoke-DnsAdaptation $io); Equal "set:$home4" $w.Calls
     Equal 'Adapted' (Invoke-DnsAdaptation $io); Equal "set:$home4" $w.Calls
 }
+Test 'a healthy server behind a VPN route is not used' {
+    $io = Get-Fake -Loss @{ $home6 = 4 }; $w.Diverted = @($home4)
+    Equal 'SystemDefault' (Invoke-DnsAdaptation $io); Equal '' $w.Calls
+}
+Test 'a VPN route to the pinned server removes the rule until it is gone' {
+    $io = Get-Fake -Rule $home4 -Pins $pin -State $atHome; $w.Diverted = @($home4)
+    Equal 'Vpn' (Invoke-DnsAdaptation $io); Equal 'remove' $w.Calls
+    $w.Diverted = @()
+    Equal 'Pinned' (Invoke-DnsAdaptation $io); Equal @('remove', "set:$home4") $w.Calls
+}
 Test 'all DNS dead: no rule' {
     $io = Get-Fake -Loss @{ $home4 = 12; $home6 = 12 }
     Equal 'SystemDefault' (Invoke-DnsAdaptation $io); Equal '' $w.Calls
@@ -156,6 +167,7 @@ Test 'rule addresses' {
     $seen = '192.168.1.1', '2001:db8::1', 'fe80::1%3', 'fec0::1', '127.0.0.1', '0.0.0.0', 'x;y' | ForEach-Object { Test-RuleAddress $_ }
     Equal @($true, $true, $false, $false, $false, $false, $false) $seen
 }
+Test 'server route' { Equal $true (Test-ServerRoute '127.0.0.1' '127.0.0.1') }
 Test 'network id' {
     Equal (Get-NetworkId 'AA-BB-CC-DD-EE-FF' '10.0.0.0/24') (Get-NetworkId 'aa:bb:cc:dd:ee:ff' '10.0.0.0/24')
     Equal $null (Get-NetworkId '00-00-00-00-00-00' '10.0.0.0/24'); Equal $null (Get-NetworkId $null 'x')

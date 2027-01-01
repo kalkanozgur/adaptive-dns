@@ -39,17 +39,20 @@ switch ($Action) {
     }
     'check' {
         $context = Get-ReadyContext
-        Measure-Network $io $context | Select-Object Server, Sent, Answered, MedianMs, @{ n = 'Health'; e = { Get-ServerHealth $_ } }
+        Measure-Network $io $context | Select-Object Server, Sent, Answered, MedianMs, @{ n = 'Health'; e = { Get-ServerHealth $_ } },
+        @{ n = 'UsableInRule'; e = { (Test-RuleAddress $_.Server) -and (Test-ServerRoute $_.Server $context.LocalAddress) } }
     }
     'pin' {
         Assert-Admin
         $context = Get-ReadyContext
         if (-not $DnsServer.Count) {
-            $DnsServer = @(Measure-Network $io $context | Where-Object { (Get-ServerHealth $_) -eq 'Good' -and (Test-RuleAddress $_.Server) } | ForEach-Object { $_.Server })
+            $DnsServer = @(Measure-Network $io $context | Where-Object { (Get-ServerHealth $_) -eq 'Good' -and (Test-RuleAddress $_.Server) -and (Test-ServerRoute $_.Server $context.LocalAddress) } | ForEach-Object { $_.Server })
         }
         if (-not $DnsServer.Count) { throw 'No healthy DNS server found. Name one with -DnsServer.' }
         $invalid = @($DnsServer | Where-Object { -not (Test-RuleAddress $_) })
         if ($invalid.Count) { throw "Not usable in a DNS rule: $($invalid -join ', ')" }
+        $diverted = @($DnsServer | Where-Object { -not (Test-ServerRoute $_ $context.LocalAddress) })
+        if ($diverted.Count) { throw "Another adapter (VPN) carries the route to: $($diverted -join ', ')" }
         Set-Pin -Path $configPath -Id $context.Id -Servers $DnsServer
         Start-ScheduledTask -TaskName 'AdaptiveDns'
         "Pinned this network to $($DnsServer -join ', ')."

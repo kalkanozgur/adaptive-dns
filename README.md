@@ -23,7 +23,7 @@ Measure without installing anything or changing any setting:
 powershell -ExecutionPolicy Bypass -File software\src\adaptive-dns.ps1 check
 ```
 
-A server marked `Bad` next to one marked `Good` is the case this tool fixes. If every server is `Good`, you do not need it.
+A server marked `Bad` next to one marked `Good` is the case this tool fixes. If every server is `Good`, you do not need it. `UsableInRule: False` means a rule cannot use that server: it is link-local, or a VPN route leads its address to another device.
 
 ## Install
 
@@ -51,6 +51,7 @@ powershell -ExecutionPolicy Bypass -File software\scripts\install.ps1 -PinDnsSer
 | Disconnected | Rule kept, so returning to the same network needs no change |
 | Another network | Old rule removed first, then measured |
 | VPN carries the default route, or another program owns the `.` rule | Rule removed; the tool stays out of the way |
+| Another adapter (VPN) carries the route to a DNS server | That server is not used in a rule, pinned or not |
 | DNS rules managed by Group Policy | Our rule removed; the policy decides |
 
 - It only uses DNS servers that your network provides or that you pin. It never switches you to a public DNS service.
@@ -80,6 +81,7 @@ Changes are logged in `adaptive-dns.log` in the same folder.
 
 - After you move to another network, the old rule can stay active for a few seconds until the task runs.
 - A rule cannot hold link-local servers (`fe80::`). If only such a server is healthy, no rule is set.
+- If a VPN such as Tailscale routes the same subnet as your network (often `192.168.1.0/24`), your router cannot be used in a rule. Change one of the two subnets.
 - A new router means a new network: pin it again.
 - With an external Hyper-V switch, the default route is on a virtual adapter, which is treated like a VPN.
 

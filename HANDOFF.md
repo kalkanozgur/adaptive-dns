@@ -2,7 +2,7 @@
 **Güncelleme:** 2027-01-01 · **Güncelleyen:** Claude Code
 
 ## Durum
-İlk sürüm yazıldı; birim ve soket testleri PowerShell 5.1 ve 7'de geçiyor.
+İlk sürüm yazıldı; VPN rotası açığı `fix/dns-server-route` dalında düzeltildi. Testler PowerShell 5.1 ve 7'de geçiyor.
 
 ## Açık sorun / blokaj
 - Yok
@@ -15,8 +15,9 @@
 
 ## Sıradaki adımlar
 1. Gerçek ağ değişimini dene: ev → telefon hotspot'u → ev
-2. VPN açıkken ve uykudan uyanınca günlüğü kontrol et
-3. Sorun yoksa `v0.1.0` etiketi
+2. Aynı alt ağı yönlendiren VPN ile kurulu aracı dene (yalnız birim testi ve `Test-ServerRoute` denendi)
+3. VPN açıkken ve uykudan uyanınca günlüğü kontrol et
+4. Sorun yoksa `v0.1.0` etiketi
 
 ## Dokunma
 - Kendi yorum etiketimizi (`adaptive-dns`) taşımayan NRPT kuralları
