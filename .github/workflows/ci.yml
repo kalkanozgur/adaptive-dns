@@ -52,10 +52,11 @@ jobs:
           if (-not (Test-Throws { ./software/scripts/install.ps1 -PinDnsServer 127.0.0.1 })) { throw 'Bad pin accepted' }
           if (Test-Path $target) { throw 'A refused install left files' }
           Add-DnsClientNrptRule -Namespace '.' -NameServers $dns -Comment 'other'
-          Set-Content $target 'a file where the folder should go'
-          if (-not (Test-Throws { ./software/scripts/install.ps1 -AdoptRuleComment other })) { throw 'Failed install not reported' }
+          New-Item -ItemType Directory $target | Out-Null
+          $lock = [IO.File]::Open("$target\AdaptiveDns.psm1", 'Create', 'Write', 'None') # makes the file copy fail
+          try { if (-not (Test-Throws { ./software/scripts/install.ps1 -AdoptRuleComment other })) { throw 'Failed install not reported' } } finally { $lock.Close() }
           if (@(Get-Rule 'other').Count -ne 1 -or (Get-Rule 'adaptive-dns')) { throw 'Adopted rule not handed back' }
-          Remove-Item $target
+          Remove-Item $target -Recurse
           Get-Rule 'other' | ForEach-Object { Remove-DnsClientNrptRule -Name $_.Name -Force }
 
           # First install: one healthy server, so no rule
