@@ -1,0 +1,12 @@
+Thumbs.db
+desktop.ini
+~$*
+*.tmp
+*.bak
+.env
+.env.*
+!.env.example
+secrets.*
+!secrets.example.*
+*.local.*
+*.log
