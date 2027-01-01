@@ -330,10 +330,8 @@ function Invoke-Pass {
         if ($wasDown -and $lastId -eq $context.Id -and -not (Test-AnyAnswer $Io $context $target 1)) { return 'PinnedDown' }
         if (-not (Test-SameServer $rule $target)) { & $Io.SetRule $target }
         $alive = Test-AnyAnswer $Io $context $target 3
-        if (-not $alive) {
-            if (-not (Test-SameNetwork $Io $context)) { return 'Retry' }
-            & $Io.RemoveRule
-        }
+        if (-not (Test-SameNetwork $Io $context)) { return 'Retry' }
+        if (-not $alive) { & $Io.RemoveRule }
         if ($lastId -ne $context.Id -or $wasDown -eq $alive) { & $Io.SetState ([pscustomobject]@{ networkId = $context.Id; pinnedDown = -not $alive }) }
         if ($alive) { return 'Pinned' } else { return 'PinnedDown' }
     }
@@ -365,10 +363,13 @@ function Invoke-DnsAdaptation {
     if ($failure) {
         $result = 'Error'
         & $Io.Log "error: $($failure.Exception.Message)"
-        # Without a confirmed pinned network, plain Windows behaviour is the safe state.
-        $pinned = $false
-        try { $context = & $Io.GetContext; $pinned = $context.Status -eq 'Ready' -and @(& $Io.GetPins | Where-Object { $_.id -eq $context.Id }).Count -gt 0 } catch { $null = $_ }
-        if (-not $pinned) { try { & $Io.RemoveRule } catch { & $Io.Log "could not remove the rule: $($_.Exception.Message)" } }
+        # Fall back to plain Windows behaviour, but only when this is certainly not a pinned network.
+        try {
+            $context = & $Io.GetContext
+            $pinned = @(& $Io.GetPins | Where-Object { $_.id -eq $context.Id }).Count -gt 0
+            if ($context.Status -notin 'Offline', 'Unidentified' -and -not $pinned) { & $Io.RemoveRule }
+        }
+        catch { & $Io.Log "rule left as it is: $($_.Exception.Message)" }
     }
     $result
 }

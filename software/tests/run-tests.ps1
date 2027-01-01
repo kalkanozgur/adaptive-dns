@@ -83,7 +83,17 @@ Test 'moving from Wi-Fi to cable at home keeps the rule' {
     Equal 'Pinned' (Invoke-DnsAdaptation $io); Equal '' $w.Calls
 }
 
+Test 'a lasting read error keeps the rule' {
+    $io = Get-Fake -Rule $home4 -Pins $pin -State $atHome; $w.Throw = 99
+    Equal 'Error' (Invoke-DnsAdaptation $io); Equal '' $w.Calls
+}
+
 # Other networks
+Test 'leaving home while its server is checked removes the rule' {
+    $io = Get-Fake -Rule $home4 -Pins $pin -State $atHome
+    $w.OnMeasure = { $script:w.Id = 'cafe'; $script:w.Dns = @('10.0.0.1') }
+    Equal 'SystemDefault' (Invoke-DnsAdaptation $io); Equal 'remove' $w.Calls
+}
 Test 'slow DHCP away from home is retried' {
     $io = Get-Fake -Status 'Offline' -Id 'cafe' -Dns '10.0.0.1' -Rule $home4 -State $atHome
     $io.Sleep = { $script:w.Status = 'Ready' }
