@@ -14,5 +14,8 @@ if (Get-ScheduledTask -TaskName 'AdaptiveDns' -ErrorAction Ignore) {
 }
 Get-DnsClientNrptRule | Where-Object { $_.Comment -eq 'adaptive-dns' } | ForEach-Object { Remove-DnsClientNrptRule -Name $_.Name -Force }
 Clear-DnsClientCache
+# Windows cannot delete the folder this script was started from while it is the current one.
+Set-Location -LiteralPath $env:SystemRoot
+[Environment]::CurrentDirectory = $env:SystemRoot
 if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
 'Removed Adaptive DNS. Windows uses its own DNS order again.'
