@@ -16,7 +16,7 @@ Bozuk bir DNS sunucusu yüzünden Windows'un sorgularda takılmasını her ağda
 | F8 | Rotası başka bağdaştırıcıdan (VPN) geçen sunucu, sabitlenmiş olsa da kurala girmez; rota düzelince kural geri gelir |
 
 ## Ölçüm eşikleri
-Sunucu başına 2 × 12 UDP sorgusu, 100 ms aralık, 1 s zaman aşımı.
+Sunucu başına 2 × 12 UDP sorgusu, 100 ms aralık, 1 s zaman aşımı. Her sorgu ayrı kaynak porttan çıkar: kayıp porta bağlı olabilir.
 
 | Sonuç | Ölçüt |
 |---|---|

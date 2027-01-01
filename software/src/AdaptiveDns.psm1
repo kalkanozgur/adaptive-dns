@@ -37,16 +37,12 @@ function Measure-DnsServer {
         [int]$IntervalMs = 100
     )
     $ip = [Net.IPAddress]::Parse($Server)
-    $socket = New-Object Net.Sockets.Socket($ip.AddressFamily, [Net.Sockets.SocketType]::Dgram, [Net.Sockets.ProtocolType]::Udp)
+    # One socket per query, like Windows: some networks drop every query of certain source ports.
+    $open = New-Object Collections.ArrayList
     $pending = @{}
     $replied = 0
     $times = New-Object System.Collections.Generic.List[double]
     try {
-        if ($LocalAddress -and $ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork) {
-            $socket.Bind((New-Object Net.IPEndPoint([Net.IPAddress]::Parse($LocalAddress), 0)))
-        }
-        # A connected UDP socket only accepts datagrams from this server.
-        $socket.Connect((New-Object Net.IPEndPoint($ip, $Port)))
         $buffer = New-Object byte[] 4096
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $sent = 0
@@ -57,12 +53,21 @@ function Measure-DnsServer {
                 $name = $script:ProbeNames[$sent % $script:ProbeNames.Count].Replace('{r}', 'p' + (Get-Random))
                 # AAAA on every second pass over the names.
                 $type = if ([Math]::Floor($sent / $script:ProbeNames.Count) % 2) { 28 } else { 1 }
-                $pending[$id] = $clock.Elapsed.TotalMilliseconds
                 $sent++
+                $socket = New-Object Net.Sockets.Socket($ip.AddressFamily, [Net.Sockets.SocketType]::Dgram, [Net.Sockets.ProtocolType]::Udp)
+                [void]$open.Add($socket)
+                if ($LocalAddress -and $ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork) {
+                    $socket.Bind((New-Object Net.IPEndPoint([Net.IPAddress]::Parse($LocalAddress), 0)))
+                }
+                # A connected UDP socket only accepts datagrams from this server.
+                $socket.Connect((New-Object Net.IPEndPoint($ip, $Port)))
+                $pending[$id] = $clock.Elapsed.TotalMilliseconds
                 try { [void]$socket.Send((New-DnsQuery -Id $id -Name $name -Type $type)) } catch [Net.Sockets.SocketException] { $null = $_ }
             }
-            try {
-                if ($socket.Poll(5000, [Net.Sockets.SelectMode]::SelectRead)) {
+            $ready = New-Object Collections.ArrayList(, $open)
+            [Net.Sockets.Socket]::Select($ready, $null, $null, 5000)
+            foreach ($socket in $ready) {
+                try {
                     $length = $socket.Receive($buffer)
                     $reply = Read-DnsReply -Data $buffer -Length $length
                     if ($reply -and $pending.ContainsKey($reply.Id)) {
@@ -72,12 +77,12 @@ function Measure-DnsServer {
                         if ($reply.Usable -and $elapsed -le $TimeoutMs) { $times.Add($elapsed) }
                     }
                 }
+                catch [Net.Sockets.SocketException] { $null = $_ } # e.g. ICMP port unreachable
             }
-            catch [Net.Sockets.SocketException] { Start-Sleep -Milliseconds 5 } # e.g. ICMP port unreachable
         }
     }
     catch [Net.Sockets.SocketException] { $null = $_ } # unreachable: counts as no answers
-    finally { $socket.Close() }
+    finally { $open | ForEach-Object { $_.Close() } }
     $median = $null
     if ($times.Count) { $median = [int](@($times | Sort-Object)[[Math]::Floor(($times.Count - 1) / 2)]) }
     [pscustomobject]@{ Server = $Server; Sent = $Count; Replied = $replied; Answered = $times.Count; MedianMs = $median }
@@ -229,7 +234,9 @@ function Remove-OwnRule {
 function Read-JsonFile {
     param([string]$Path, $Default)
     if (-not (Test-Path -LiteralPath $Path)) { return $Default }
-    try { Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json } catch { $Default }
+    # A locked file must fail: read as empty, it would drop the pins.
+    $json = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop
+    try { ConvertFrom-Json $json } catch { $Default }
 }
 
 function Write-JsonFile {
@@ -271,8 +278,12 @@ function New-WindowsIo {
         Sleep      = { param($seconds) Start-Sleep -Seconds $seconds }
         Log        = {
             param($text)
-            if ((Test-Path -LiteralPath $script:LogPath) -and (Get-Item -LiteralPath $script:LogPath).Length -gt 256KB) { Move-Item -LiteralPath $script:LogPath -Destination "$script:LogPath.old" -Force }
-            Add-Content -LiteralPath $script:LogPath -Value ('{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $text) -Encoding UTF8
+            # A log that cannot be written must not stop a rule change.
+            try {
+                if ((Test-Path -LiteralPath $script:LogPath) -and (Get-Item -LiteralPath $script:LogPath).Length -gt 256KB) { Move-Item -LiteralPath $script:LogPath -Destination "$script:LogPath.old" -Force -ErrorAction Stop }
+                Add-Content -LiteralPath $script:LogPath -Value ('{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $text) -Encoding UTF8 -ErrorAction Stop
+            }
+            catch { $null = $_ }
         }
     }
 }
@@ -342,12 +353,15 @@ function Invoke-Pass {
             return 'Vpn'
         }
         if ($wasDown -and $lastId -eq $context.Id -and -not (Test-AnyAnswer $Io $context $target 1)) { return 'PinnedDown' }
+        # Saved before the rule is written: 'pinnedDown' must never be true while a rule exists.
+        if ($lastId -ne $context.Id -or $wasDown) { & $Io.SetState ([pscustomobject]@{ networkId = $context.Id; pinnedDown = $false }) }
         if (-not (Test-SameServer $rule $target)) { & $Io.SetRule $target }
         $alive = Test-AnyAnswer $Io $context $target 3
         if (-not (Test-SameNetwork $Io $context)) { return 'Retry' }
-        if (-not $alive) { & $Io.RemoveRule }
-        if ($lastId -ne $context.Id -or $wasDown -eq $alive) { & $Io.SetState ([pscustomobject]@{ networkId = $context.Id; pinnedDown = -not $alive }) }
-        if ($alive) { return 'Pinned' } else { return 'PinnedDown' }
+        if ($alive) { return 'Pinned' }
+        & $Io.RemoveRule
+        & $Io.SetState ([pscustomobject]@{ networkId = $context.Id; pinnedDown = $true })
+        return 'PinnedDown'
     }
 
     if ($lastId -ne $context.Id) {

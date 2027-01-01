@@ -73,6 +73,16 @@ Test 'dead pinned server suspends the rule, then restores it' {
     Equal 'Pinned' (Invoke-DnsAdaptation $io); Equal @('remove', "set:$home4") $w.Calls
 }
 
+Test 'a pinned server that dies again during the check does not keep its rule' {
+    $io = Get-Fake -Pins $pin -State ([pscustomobject]@{ networkId = 'home'; pinnedDown = $true })
+    $w.Measured = 0
+    $w.OnMeasure = {
+        $script:w.Measured++
+        if ($script:w.Measured -eq 2) { $script:w.Local = '10.0.0.3' }
+        if ($script:w.Measured -eq 3) { $script:w.Loss = @{ '192.168.1.1' = 12 } }
+    }
+    Equal 'PinnedDown' (Invoke-DnsAdaptation $io); Equal @("set:$home4", 'remove') $w.Calls
+}
 Test 'internet outage with a live router keeps the rule' {
     $io = Get-Fake -Rule $home4 -Pins $pin -State $atHome; $w.Servfail = $true
     Equal 'Pinned' (Invoke-DnsAdaptation $io); Equal '' $w.Calls
@@ -183,6 +193,21 @@ Test 'pins file' {
     }
     finally { Remove-Item -LiteralPath $file -ErrorAction Ignore }
 }
+Test 'a locked pins file keeps the rule' {
+    $script:locked = Join-Path ([IO.Path]::GetTempPath()) "adaptive-dns-$([guid]::NewGuid()).json"
+    Set-Pin $script:locked 'home' $home4
+    $stream = [IO.File]::Open($script:locked, 'Open', 'Read', 'None')
+    try {
+        $io = Get-Fake -Rule $home4 -State $atHome -Loss @{ $home6 = 4 }
+        $w.Rule = @('10.0.0.9'); $io.GetPins = { Get-Pin $script:locked }
+        Equal 'Error' (Invoke-DnsAdaptation $io); Equal '' $w.Calls
+    }
+    finally { $stream.Close(); Remove-Item -LiteralPath $script:locked -ErrorAction Ignore }
+}
+Test 'a log that cannot be written is no error' {
+    $io = New-WindowsIo -Root (Join-Path ([IO.Path]::GetTempPath()) "adaptive-dns-$([guid]::NewGuid())")
+    & $io.Log 'text'
+}
 Test 'bad DNS replies are ignored' {
     $nxdomain = Read-DnsReply ([byte[]](1, 2, 0x81, 0x83, 0, 0, 0, 0, 0, 0, 0, 0)) 12
     Equal @(258, $true) @($nxdomain.Id, $nxdomain.Usable)
@@ -193,24 +218,29 @@ Test 'bad DNS replies are ignored' {
 
 # Real UDP sockets against a local server that drops every n-th query
 function Use-DnsServer([int]$DropEvery, [scriptblock]$Body) {
+    $script:ports = [hashtable]::Synchronized(@{})
     $udp = New-Object Net.Sockets.UdpClient((New-Object Net.IPEndPoint([Net.IPAddress]::Loopback, 0)))
     $ps = [PowerShell]::Create().AddScript({
-            param($udp, $dropEvery)
+            param($udp, $dropEvery, $ports)
             $n = 0
             while ($true) {
                 $from = New-Object Net.IPEndPoint([Net.IPAddress]::Any, 0)
                 try { $d = $udp.Receive([ref]$from) } catch { return }
                 $n++
+                $ports[$from.Port] = $true
                 if ($dropEvery -and $n % $dropEvery -eq 0) { continue }
                 $d[2] = 0x81; $d[3] = 0x83
                 [void]$udp.Send($d, $d.Length, $from)
             }
-        }).AddArgument($udp).AddArgument($DropEvery)
+        }).AddArgument($udp).AddArgument($DropEvery).AddArgument($script:ports)
     $null = $ps.BeginInvoke()
     try { & $Body $udp.Client.LocalEndPoint.Port } finally { $udp.Close(); $ps.Stop(); $ps.Dispose() }
 }
 Test 'socket: healthy server' {
     Use-DnsServer 0 { param($port) Equal 12 (Measure-DnsServer '127.0.0.1' -Port $port -LocalAddress '127.0.0.1' -IntervalMs 10 -TimeoutMs 800).Answered }
+}
+Test 'socket: every query has its own source port' {
+    Use-DnsServer 0 { param($port) $null = Measure-DnsServer '127.0.0.1' -Port $port -IntervalMs 10 -TimeoutMs 800; Equal 12 $script:ports.Count }
 }
 Test 'socket: one in three lost is Bad' {
     Use-DnsServer 3 {

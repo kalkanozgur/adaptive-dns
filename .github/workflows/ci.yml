@@ -46,7 +46,8 @@ jobs:
           if ((Get-Content $last) -eq 'Error') { throw 'The task failed' }
           if (@((Get-ScheduledTask AdaptiveDns).Triggers).Count -ne 4) { throw 'Triggers missing' }
           & "$target\adaptive-dns.ps1" status
-          ./software/scripts/uninstall.ps1
+          Set-Location $target # as a user would, from the installed folder
+          ./uninstall.ps1
           if (Get-ScheduledTask AdaptiveDns -ErrorAction Ignore) { throw 'Task left behind' }
           if (Test-Path $target) { throw 'Files left behind' }
           if (Get-DnsClientNrptRule | Where-Object Comment -eq 'adaptive-dns') { throw 'Rule left behind' }
