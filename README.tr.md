@@ -23,7 +23,7 @@ Kurulum yapmadan ve ayar değiştirmeden ölç:
 powershell -ExecutionPolicy Bypass -File software\src\adaptive-dns.ps1 check
 ```
 
-Bir sunucu `Bad`, diğeri `Good` çıkıyorsa araç tam bu durum için. Hepsi `Good` ise araca ihtiyacın yok. `UsableInRule: False`, sunucunun kurala giremeyeceğini gösterir: adresi bağlantı-yereldir ya da bir VPN rotası o adresi başka cihaza götürüyordur.
+Bir sunucu `Bad`, diğeri `Good` çıkıyorsa araç tam bu durum için. Hepsi `Good` ise araca ihtiyacın yok. `Unsure` sınırda bir sonuçtur, mevcut durumu değiştirmez. `UsableInRule: False`, sunucunun kurala giremeyeceğini gösterir: adresi bağlantı-yereldir ya da bir VPN rotası o adresi başka cihaza götürüyordur.
 
 ## Kurulum
 
@@ -38,6 +38,8 @@ Bulunduğun ağı sağlam olduğunu bildiğin bir sunucuya da sabitlemek için:
 ```powershell
 powershell -ExecutionPolicy Bypass -File software\scripts\install.ps1 -PinDnsServer 192.168.1.1
 ```
+
+Bütün adlar (`.`) için kendi yazdığın bir DNS kuralı varsa kurulum onu yorumundan bulup devralabilir: `-AdoptRuleComment "<yorum>"` ekle. Bundan sonra araç onu değiştirebilir veya kaldırabilir; aracı kaldırınca kural da silinir.
 
 ## Ne yapar
 
@@ -55,16 +57,20 @@ powershell -ExecutionPolicy Bypass -File software\scripts\install.ps1 -PinDnsSer
 | DNS kuralları Grup İlkesi ile yönetiliyor | Kendi kuralımız kaldırılır, kararı ilke verir |
 
 - Yalnız ağının verdiği veya senin sabitlediğin DNS sunucularını kullanır. Seni hiçbir zaman herkese açık bir DNS hizmetine geçirmez.
-- Yalnız kendi kuralını değiştirir. Tailscale ve diğer programların kuralları olduğu gibi kalır.
+- Yalnız kendi kuralını veya `-AdoptRuleComment` ile devrettiğin kuralı değiştirir. Tailscale ve diğer programların kuralları olduğu gibi kalır.
 - Zamanlanmış görev olarak ağ değişiminde, uyanmada, açılışta ve 15 dakikada bir çalışır. Arada çalışan bir şey yoktur.
-- Ölçüm, sunucu başına 24 küçük sorgu gönderir: yaygın adlar ile `akamaized.net` ve `cloudfront.net` altında rastgele adlar. Telemetri yoktur.
+- Ölçüm, ağın en çok sekiz sunucusunun her birine 24 küçük sorgu gönderir (sabitlenmiş sunucuya 12–36): yaygın adlar ile `akamaized.net` ve `cloudfront.net` altında rastgele adlar. Telemetri yoktur.
 - Ağ, modemin MAC adresi ve alt ağın özetiyle (hash) tanınır. Bu özet yalnız bilgisayarında saklanır.
 
 Hat hızını artırmaz; yanıtsız DNS sorgularının yol açtığı duraklamaları giderir.
 
 ## Komutlar
 
-Kurulum yeri: `C:\Program Files\AdaptiveDns`.
+Kurulum yeri: `C:\Program Files\AdaptiveDns`. Windows betikleri varsayılan olarak engeller, bu yüzden şöyle çalıştır:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "C:\Program Files\AdaptiveDns\adaptive-dns.ps1" status
+```
 
 | Komut | İşlev | Yönetici |
 |---|---|---|
@@ -75,7 +81,7 @@ Kurulum yeri: `C:\Program Files\AdaptiveDns`.
 | `adaptive-dns.ps1 run` | Hemen uyarlar | Evet |
 | `uninstall.ps1` | Görevi, kuralı ve dosyaları kaldırır | Evet |
 
-Değişiklikler aynı klasördeki `adaptive-dns.log` dosyasına yazılır.
+Sonuç her değiştiğinde aynı klasördeki `adaptive-dns.log` dosyasına yazılır.
 
 ## Sınırlar
 

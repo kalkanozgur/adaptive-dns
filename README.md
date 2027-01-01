@@ -23,7 +23,7 @@ Measure without installing anything or changing any setting:
 powershell -ExecutionPolicy Bypass -File software\src\adaptive-dns.ps1 check
 ```
 
-A server marked `Bad` next to one marked `Good` is the case this tool fixes. If every server is `Good`, you do not need it. `UsableInRule: False` means a rule cannot use that server: it is link-local, or a VPN route leads its address to another device.
+A server marked `Bad` next to one marked `Good` is the case this tool fixes. If every server is `Good`, you do not need it. `Unsure` is a borderline result: it never changes the current state. `UsableInRule: False` means a rule cannot use that server: it is link-local, or a VPN route leads its address to another device.
 
 ## Install
 
@@ -38,6 +38,8 @@ To also pin the network you are on to a server you know is good:
 ```powershell
 powershell -ExecutionPolicy Bypass -File software\scripts\install.ps1 -PinDnsServer 192.168.1.1
 ```
+
+If you already made a DNS rule for all names (`.`) yourself, the installer can take it over by its comment: add `-AdoptRuleComment "<comment>"`. From then on the tool may change or remove it, and uninstalling removes it.
 
 ## What it does
 
@@ -55,16 +57,20 @@ powershell -ExecutionPolicy Bypass -File software\scripts\install.ps1 -PinDnsSer
 | DNS rules managed by Group Policy | Our rule removed; the policy decides |
 
 - It only uses DNS servers that your network provides or that you pin. It never switches you to a public DNS service.
-- It only changes its own rule. Rules from Tailscale and other programs stay as they are.
+- It only changes its own rule, or one you hand over with `-AdoptRuleComment`. Rules from Tailscale and other programs stay as they are.
 - It runs as a scheduled task on network change, wake-up, startup and every 15 minutes. Nothing runs in between.
-- Measuring sends 24 small queries per server for common names and random names under `akamaized.net` and `cloudfront.net`. There is no telemetry.
+- Measuring sends 24 small queries to each of the network's servers, at most eight servers (12 to 36 to a pinned one), for common names and random names under `akamaized.net` and `cloudfront.net`. There is no telemetry.
 - The network is recognised by a hash of the router's MAC address and the subnet. It is stored only on your computer.
 
 It does not raise your line speed. It removes the stalls caused by unanswered DNS queries.
 
 ## Commands
 
-Installed in `C:\Program Files\AdaptiveDns`.
+Installed in `C:\Program Files\AdaptiveDns`. Windows blocks scripts by default, so run them like this:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "C:\Program Files\AdaptiveDns\adaptive-dns.ps1" status
+```
 
 | Command | Purpose | Elevated |
 |---|---|---|
@@ -75,7 +81,7 @@ Installed in `C:\Program Files\AdaptiveDns`.
 | `adaptive-dns.ps1 run` | Adapt now | Yes |
 | `uninstall.ps1` | Remove the task, the rule and the files | Yes |
 
-Changes are logged in `adaptive-dns.log` in the same folder.
+Each change of the result is logged in `adaptive-dns.log` in the same folder.
 
 ## Limits
 

@@ -203,6 +203,7 @@ Test 'pins file' {
     try {
         Set-Pin $file 'a' @('10.0.0.1'); Set-Pin $file 'b' @('10.0.0.2', '10.0.0.3'); Set-Pin $file 'a' @('10.0.0.9')
         Equal @('b:10.0.0.2+10.0.0.3', 'a:10.0.0.9') (Get-Pin $file | ForEach-Object { "$($_.id):$($_.servers -join '+')" })
+        Set-Pin $file 'b' '2001:DB8:0:0::1'; Equal '2001:db8::1' (Get-Pin $file | Where-Object { $_.id -eq 'b' }).servers
         Set-Pin $file 'a'; Set-Pin $file 'b'; Equal 0 @(Get-Pin $file).Count
         [IO.File]::WriteAllText($file, '{broken'); Equal 0 @(Get-Pin $file).Count
     }
@@ -292,6 +293,16 @@ Test 'two /1 routes are a VPN' {
         function script:Get-NetRoute { '0.0.0.0/1', '128.0.0.0/1' | ForEach-Object { [pscustomobject]@{ ifIndex = 3; DestinationPrefix = $_; RouteMetric = 0; NextHop = '0.0.0.0' } } }
     }
     Equal 'Vpn' (Get-NetworkContext).Status
+}
+Test 'at most eight DNS servers are measured' {
+    & $module {
+        function script:Get-NetRoute { [pscustomobject]@{ ifIndex = 3; DestinationPrefix = '0.0.0.0/0'; RouteMetric = 0; NextHop = '127.0.0.1' } }
+        function script:Get-NetIPAddress { [pscustomobject]@{ IPAddress = '10.0.0.2'; PrefixLength = 24; AddressState = 'Preferred' } }
+        function script:Get-NetNeighbor { [pscustomobject]@{ LinkLayerAddress = 'AA-BB-CC-DD-EE-FF' } }
+        function script:Get-DnsClientServerAddress { [pscustomobject]@{ ServerAddresses = @('10.0.0.1') + @(1..12 | ForEach-Object { "10.0.0.$_" }) } }
+    }
+    $context = Get-NetworkContext
+    Equal 'Ready' $context.Status; Equal @(1..8 | ForEach-Object { "10.0.0.$_" }) $context.DnsServers
 }
 
 "`n$script:passed passed, $script:failed failed (PowerShell $($PSVersionTable.PSVersion))"

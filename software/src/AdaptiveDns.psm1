@@ -186,7 +186,7 @@ function Get-NetworkContext {
             $ip = [Net.IPAddress]::Parse($_)
             if ($ip.IsIPv6LinkLocal) { $ip.ScopeId = $index }
             if (-not $ip.IsIPv6SiteLocal) { $ip.ToString() }
-        } | Select-Object -Unique)
+        } | Select-Object -Unique | Select-Object -First 8) # a longer list could outlast the task's 5 minutes
     if (-not $address -or -not $dns.Count) { return New-Context 'Unidentified' -DnsServers $dns }
 
     $ping = New-Object Net.NetworkInformation.Ping # fills the neighbour table
@@ -256,7 +256,9 @@ function Set-Pin {
     # An empty server list removes the pin.
     param([string]$Path, [string]$Id, [string[]]$Servers = @())
     $pins = @(Get-Pin $Path | Where-Object { $_.id -ne $Id })
-    if (@($Servers).Count) { $pins += [pscustomobject]@{ id = $Id; servers = @($Servers) } }
+    # Windows returns rule servers in standard form, so another spelling would never match the rule.
+    $standard = @($Servers | ForEach-Object { [Net.IPAddress]::Parse($_).ToString() })
+    if ($standard.Count) { $pins += [pscustomobject]@{ id = $Id; servers = $standard } }
     Write-JsonFile $Path ([pscustomobject]@{ pins = @($pins) })
 }
 
